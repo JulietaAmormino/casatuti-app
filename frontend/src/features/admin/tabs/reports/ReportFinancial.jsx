@@ -6,8 +6,9 @@ export default function ReportFinancial() {
   const { bakes } = useApp();
   const [filterType, setFilterType] = useState('ALL');
 
-  // Filtrar bakes según la fecha (se asume que date es YYYY-MM-DD o YYYY-MM-DD HH:mm:ss)
+  // Filtrar bakes pagados según la fecha (se asume que date es YYYY-MM-DD o YYYY-MM-DD HH:mm:ss)
   const filteredBakes = bakes.filter(bake => {
+    if (!bake.isPaid) return false;
     if (filterType === 'ALL') return true;
     
     const bakeDate = new Date(bake.date);

@@ -664,6 +664,48 @@ export const AppProvider = ({ children }) => {
     }
   };
 
+  const getRevokePaymentPreview = async (paymentId) => {
+    return await mockService.getRevokePaymentPreview(paymentId);
+  };
+
+  const revokeConfirmedPayment = async (paymentId, options = { confirmed: true, forceWithUsedCredits: false }) => {
+    const prevPayments = payments;
+    const prevProfiles = studentProfiles;
+    const targetPayment = payments.find(p => p.id === paymentId);
+    setPayments(prev => prev.map(p => p.id === paymentId ? { ...p, status: 'CANCELLED' } : p));
+    if (targetPayment?.studentId && targetPayment?.classCreditsAdded) {
+      setStudentProfiles(prev => prev.map(pr => pr.studentId === targetPayment.studentId
+        ? { ...pr, classCredits: (pr.classCredits ?? 0) - Number(targetPayment.classCreditsAdded) }
+        : pr
+      ));
+    }
+    try {
+      const result = await mockService.revokeConfirmedPayment(paymentId, options);
+      await Promise.all([
+        mockService.getPayments().then(setPayments),
+        mockService.getStudentProfiles().then(setStudentProfiles),
+      ]);
+      return result;
+    } catch (err) {
+      setPayments(prevPayments);
+      setStudentProfiles(prevProfiles);
+      throw err;
+    }
+  };
+
+  const revertInsumoPayment = async (insumoId) => {
+    const prevBakes = bakes;
+    setBakes(prev => prev.map(b => b.id === insumoId ? { ...b, isPaid: false } : b));
+    try {
+      const result = await mockService.revertInsumoPayment(insumoId);
+      await mockService.getBakes().then(setBakes);
+      return result;
+    } catch (err) {
+      setBakes(prevBakes);
+      throw err;
+    }
+  };
+
   const sendTransferReminder = async (paymentId, isInsumo = false) => {
     return await mockService.notifyPaymentReminder(paymentId, isInsumo);
   };
@@ -1050,8 +1092,11 @@ export const AppProvider = ({ children }) => {
         grantBulkFreeCreditsAction,
         confirmPendingPayment,
         cancelPendingPayment,
+        getRevokePaymentPreview,
+        revokeConfirmedPayment,
         confirmInsumoPayment,
         cancelInsumoPayment,
+        revertInsumoPayment,
         sendTransferReminder,
         requestStudentPayment,
         createNewTurn,

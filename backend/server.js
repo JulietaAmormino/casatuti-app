@@ -2062,6 +2062,51 @@ app.put('/api/insumos/:id/cancel', async (req, res) => {
   }
 });
 
+// Revertir un pago de insumo confirmado (vuelve a figurar como pendiente)
+app.put('/api/insumos/:id/revert', async (req, res) => {
+  const { id } = req.params;
+
+  try {
+    const debtRes = await db.query('SELECT * FROM public.t_deudas_insumos WHERE id_deudas_insumos = $1', [id]);
+    if (debtRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Insumo no encontrado.' });
+    }
+
+    const debt = debtRes.rows[0];
+    if (!debt.bl_pagado) {
+      return res.status(400).json({ error: 'Este insumo ya se encuentra pendiente de pago.' });
+    }
+
+    await db.query(
+      'UPDATE public.t_deudas_insumos SET bl_pagado = false WHERE id_deudas_insumos = $1',
+      [id]
+    );
+
+    // Notificar a la alumna (alerta interna y push)
+    try {
+      if (debt.id_usuarios) {
+        const desc = debt.descripcion || (debt.tipo === 'HORNO' ? 'Horneado' : 'Arcilla extra');
+        const amountStr = Number(debt.precio_total || 0).toLocaleString('es-AR');
+        const msg = `Se anuló la confirmación de tu pago de "${desc}" ($${amountStr}). Volvió a figurar como pendiente de pago.`;
+
+        await db.query(
+          `INSERT INTO public.t_notificaciones (id_usuarios, titulo, mensaje, tipo, leido, created_at)
+           VALUES ($1, $2, $3, $4, false, NOW())`,
+          [debt.id_usuarios, 'Pago de insumo revertido', msg, 'WARNING']
+        );
+        await sendPush(debt.id_usuarios, 'Pago de insumo revertido', msg);
+      }
+    } catch (notifErr) {
+      console.warn('[Notif] Error enviando notificación de reversión de insumo:', notifErr.message);
+    }
+
+    res.json({ success: true, message: 'El insumo volvió a estado pendiente.' });
+  } catch (error) {
+    console.error('Error al revertir pago de insumo:', error);
+    res.status(500).json({ error: 'Error al revertir el pago de insumo.' });
+  }
+});
+
 // Registrar un horneado
 app.post('/api/bakes', async (req, res) => {
   const { studentId, price, description, paymentMethod } = req.body;
@@ -2525,6 +2570,190 @@ app.put('/api/payments/:id/cancel', async (req, res) => {
   } catch (error) {
     console.error('Error al cancelar pago:', error);
     res.status(500).json({ error: 'Error al cancelar el pago.' });
+  }
+});
+
+// Helper para calcular impacto de anular un pago confirmado de créditos
+async function buildRevokePreview(client, payment) {
+  const creditsToDeduct = Number(payment.cantidad || 0);
+  const accRes = await client.query(
+    'SELECT saldo_actual FROM public.t_cuenta_alumno WHERE id_usuarios = $1',
+    [payment.id_usuarios]
+  );
+  const currentCredits = accRes.rows.length > 0 ? Number(accRes.rows[0].saldo_actual ?? 0) : 0;
+  const projectedCredits = currentCredits - creditsToDeduct;
+
+  const userRes = await client.query(
+    'SELECT nombre, apellido FROM public.t_usuarios WHERE id_usuarios = $1',
+    [payment.id_usuarios]
+  );
+  const studentName = userRes.rows.length > 0
+    ? `${userRes.rows[0].nombre || ''} ${userRes.rows[0].apellido || ''}`.trim()
+    : 'Alumna';
+
+  const fecBase = payment.fec_movimiento instanceof Date
+    ? payment.fec_movimiento.toISOString().split('T')[0]
+    : String(payment.fec_movimiento || new Date().toISOString()).split('T')[0].split(' ')[0];
+
+  const bookingsRes = await client.query(
+    `SELECT
+       COUNT(*) FILTER (WHERE i.fec_reserva::date >= $2::date OR ci.fecha_efectiva >= $2::date)::int AS bookings_since_payment,
+       COUNT(*) FILTER (WHERE ci.fecha_efectiva >= CURRENT_DATE)::int AS active_future_bookings
+     FROM public.t_inscripciones i
+     JOIN public.t_clases_instancia ci ON i.id_clase_instancia = ci.id_clase_instancia
+     WHERE i.id_usuarios = $1 AND i.estado != 'CANCELADA'`,
+    [payment.id_usuarios, fecBase]
+  );
+
+  const bookingsSincePaymentCount = bookingsRes.rows[0]?.bookings_since_payment ?? 0;
+  const activeFutureBookingsCount = bookingsRes.rows[0]?.active_future_bookings ?? 0;
+  const estimatedCreditsUsed = Math.max(0, creditsToDeduct - Math.max(0, currentCredits));
+  const hasUsedCredits = currentCredits < creditsToDeduct || bookingsSincePaymentCount > 0;
+  const willGoNegative = projectedCredits < 0;
+
+  return {
+    paymentId: payment.id_historial_credito,
+    studentId: payment.id_usuarios,
+    studentName,
+    amount: Number(payment.monto || 0),
+    creditsToDeduct,
+    currentCredits,
+    projectedCredits,
+    bookingsSincePaymentCount,
+    activeFutureBookingsCount,
+    estimatedCreditsUsed,
+    hasUsedCredits,
+    willGoNegative
+  };
+}
+
+// Previsualizar impacto antes de eliminar/anular un pago confirmado
+app.get('/api/payments/:id/revoke-preview', async (req, res) => {
+  const { id } = req.params;
+  try {
+    const paymentRes = await db.query(
+      'SELECT * FROM public.t_historial_creditos WHERE id_historial_credito = $1',
+      [id]
+    );
+    if (paymentRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Pago no encontrado.' });
+    }
+
+    const payment = paymentRes.rows[0];
+    if (payment.estado !== 'PAID' && payment.estado !== 'CONFIRMED') {
+      return res.status(400).json({ error: 'Este pago ya no figura como confirmado.' });
+    }
+
+    const preview = await buildRevokePreview(db, payment);
+    res.json(preview);
+  } catch (error) {
+    console.error('Error al calcular previsualización de anulación:', error);
+    res.status(500).json({ error: 'Error al validar el estado del pago y los créditos.' });
+  }
+});
+
+// Eliminar/Anular un pago confirmado (oculta como CANCELLED, descuenta créditos y notifica a la alumna)
+app.put('/api/payments/:id/revoke', async (req, res) => {
+  const { id } = req.params;
+  const { confirmed, forceWithUsedCredits } = req.body || {};
+
+  if (!confirmed) {
+    return res.status(400).json({ error: 'Se requiere confirmación explícita del administrador.' });
+  }
+
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const paymentRes = await client.query(
+      'SELECT * FROM public.t_historial_creditos WHERE id_historial_credito = $1 FOR UPDATE',
+      [id]
+    );
+    if (paymentRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Pago no encontrado.' });
+    }
+
+    const payment = paymentRes.rows[0];
+    if (payment.estado !== 'PAID' && payment.estado !== 'CONFIRMED') {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Este pago ya fue anulado o no está confirmado.' });
+    }
+
+    const preview = await buildRevokePreview(client, payment);
+
+    // Validación de seguridad en servidor: si usó créditos o queda negativo, exige reconfirmación explícita
+    if ((preview.hasUsedCredits || preview.willGoNegative) && !forceWithUsedCredits) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({
+        requiresReconfirmation: true,
+        ...preview,
+        error: `La alumna ya usó créditos o tiene reservas activas desde este pago. Su saldo pasará de ${preview.currentCredits} a ${preview.projectedCredits}.`
+      });
+    }
+
+    // 1. Descontar los créditos del pago en t_cuenta_alumno
+    const updAcc = await client.query(
+      'UPDATE public.t_cuenta_alumno SET saldo_actual = saldo_actual - $1 WHERE id_usuarios = $2 RETURNING saldo_actual',
+      [preview.creditsToDeduct, payment.id_usuarios]
+    );
+
+    let newBalance = preview.projectedCredits;
+    if (updAcc.rows.length === 0) {
+      const uBranchRes = await client.query('SELECT id_sucursales FROM public.t_usuarios WHERE id_usuarios = $1', [payment.id_usuarios]);
+      const uBranch = uBranchRes.rows[0]?.id_sucursales?.[0] || 1;
+      const insAcc = await client.query(
+        'INSERT INTO public.t_cuenta_alumno (id_usuarios, saldo_actual, saldo, id_sucursal) VALUES ($1, $2, 4, $3) RETURNING saldo_actual',
+        [payment.id_usuarios, -preview.creditsToDeduct, uBranch]
+      );
+      newBalance = insAcc.rows[0]?.saldo_actual ?? -preview.creditsToDeduct;
+    } else {
+      newBalance = Number(updAcc.rows[0].saldo_actual);
+    }
+
+    // 2. Ocultar el registro en base como CANCELLED conservando detalle de auditoría
+    const auditDate = new Date().toISOString().split('T')[0];
+    const auditMotivo = `Pago Confirmado Anulado el ${auditDate} (original: ${payment.motivo || 'Acreditación por Pago'})`;
+    await client.query(
+      'UPDATE public.t_historial_creditos SET estado = $1, motivo = $2 WHERE id_historial_credito = $3',
+      ['CANCELLED', auditMotivo, id]
+    );
+
+    await client.query('COMMIT');
+
+    // 3. Notificar a la alumna (alerta interna + Web Push)
+    try {
+      if (payment.id_usuarios) {
+        const amountStr = Number(payment.monto || 0).toLocaleString('es-AR');
+        const creditLabel = preview.creditsToDeduct === 1 ? 'clase' : 'clases';
+        const balanceNote = newBalance < 0
+          ? `Tu saldo actual quedó en ${newBalance} (se compensará en tu próximo pack).`
+          : `Tu saldo actual es de ${newBalance} ${newBalance === 1 ? 'clase' : 'clases'}.`;
+        const notifMsg = `Se anuló tu pago confirmado de ${preview.creditsToDeduct} ${creditLabel} ($${amountStr}) y se descontaron esos créditos de tu cuenta. ${balanceNote}`;
+
+        await db.query(
+          `INSERT INTO public.t_notificaciones (id_usuarios, titulo, mensaje, tipo, leido, created_at)
+           VALUES ($1, $2, $3, $4, false, NOW())`,
+          [payment.id_usuarios, 'Pago confirmado anulado', notifMsg, 'WARNING']
+        );
+        await sendPush(payment.id_usuarios, 'Pago confirmado anulado', notifMsg);
+      }
+    } catch (notifErr) {
+      console.warn('[Notif] Error enviando notificación de anulación de pago:', notifErr.message);
+    }
+
+    res.json({
+      success: true,
+      newBalance,
+      creditsDeducted: preview.creditsToDeduct,
+      message: 'Pago eliminado de recaudación y créditos descontados correctamente.'
+    });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('Error al anular pago confirmado:', error);
+    res.status(500).json({ error: 'Error al anular el pago confirmado.' });
+  } finally {
+    client.release();
   }
 });
 

@@ -16,8 +16,11 @@ export default function PaymentsTab({ showFeedback }) {
     recordStudentPayment,
     confirmPendingPayment,
     cancelPendingPayment,
+    getRevokePaymentPreview,
+    revokeConfirmedPayment,
     confirmInsumoPayment,
     cancelInsumoPayment,
+    revertInsumoPayment,
     sendTransferReminder,
     branches,
     bakes
@@ -212,6 +215,103 @@ export default function PaymentsTab({ showFeedback }) {
   // Tabs y Modales
   const [activeTab, setActiveTab] = useState(allPendingPayments.length > 0 ? 'PENDING' : 'CONFIRMED');
   const [showManualPaymentModal, setShowManualPaymentModal] = useState(false);
+  const [revokeModal, setRevokeModal] = useState(null);
+  const [isProcessingRevoke, setIsProcessingRevoke] = useState(false);
+  const [pendingDeleteModal, setPendingDeleteModal] = useState(null);
+  const [isProcessingPendingDelete, setIsProcessingPendingDelete] = useState(false);
+
+  const openRevokeConfirmedModal = async (p, st) => {
+    const studentName = st?.name || 'Alumna';
+    if (p.isInsumo) {
+      setRevokeModal({
+        payment: p,
+        studentName,
+        loading: false,
+        error: null,
+        preview: null,
+        step: 'insumo_revert_confirm'
+      });
+      return;
+    }
+
+    setRevokeModal({
+      payment: p,
+      studentName,
+      loading: true,
+      error: null,
+      preview: null,
+      step: 'loading'
+    });
+
+    try {
+      const preview = await getRevokePaymentPreview(p.id);
+      const needsUsageWarning = preview.hasUsedCredits || preview.willGoNegative;
+      setRevokeModal({
+        payment: p,
+        studentName: preview.studentName || studentName,
+        loading: false,
+        error: null,
+        preview,
+        step: needsUsageWarning ? 'usage_warning' : 'final_confirm'
+      });
+    } catch (err) {
+      setRevokeModal(prev => prev ? {
+        ...prev,
+        loading: false,
+        error: err.message || 'No se pudo validar el estado de los créditos.',
+        step: 'error'
+      } : null);
+    }
+  };
+
+  const handleExecuteRevoke = async () => {
+    if (!revokeModal?.payment) return;
+    const { payment, studentName, preview } = revokeModal;
+    setIsProcessingRevoke(true);
+    try {
+      if (payment.isInsumo) {
+        await revertInsumoPayment(payment.id);
+        setRevokeModal(null);
+        showFeedback(`El insumo de ${studentName} volvió a Pendientes y se notificó a la alumna.`, 'info');
+      } else {
+        await revokeConfirmedPayment(payment.id, {
+          confirmed: true,
+          forceWithUsedCredits: !!(preview?.hasUsedCredits || preview?.willGoNegative)
+        });
+        setRevokeModal(null);
+        showFeedback(`Pago de ${studentName} eliminado de lo recaudado y créditos descontados.`, 'info');
+      }
+    } catch (err) {
+      // Si hubo concurrencia (reservó entre preview y confirmar), recargar preview para mostrar el aviso
+      if (!payment.isInsumo && err.message?.includes('ya usó créditos')) {
+        await openRevokeConfirmedModal(payment, { name: studentName });
+      } else {
+        showFeedback(err.message || 'Error al anular el pago confirmado.', 'danger');
+      }
+    } finally {
+      setIsProcessingRevoke(false);
+    }
+  };
+
+  const handleExecutePendingDelete = async () => {
+    if (!pendingDeleteModal?.payment) return;
+    const { payment, studentName } = pendingDeleteModal;
+    setIsProcessingPendingDelete(true);
+    try {
+      if (payment.isInsumo) {
+        await cancelInsumoPayment(payment.id);
+        showFeedback(`Insumo pendiente de ${studentName} eliminado definitivamente.`, 'info');
+      } else {
+        await cancelPendingPayment(payment.id);
+        showFeedback(`Pago pendiente de ${studentName} cancelado.`, 'info');
+      }
+      setPendingDeleteModal(null);
+    } catch (err) {
+      showFeedback(err.message || 'Error al eliminar el registro pendiente.', 'danger');
+    } finally {
+      setIsProcessingPendingDelete(false);
+    }
+  };
 
   const handlePackChange = (e) => {
     const pId = e.target.value;
@@ -627,19 +727,10 @@ export default function PaymentsTab({ showFeedback }) {
                           </button>
 
                           <button
-                            onClick={async () => {
-                              if (!window.confirm(`¿Estás seguro de cancelar la solicitud de pago de ${st?.name || 'la alumna'}? No se le cargarán créditos y se eliminará la deuda pendiente.`)) return;
-                              try {
-                                if (p.isInsumo) {
-                                  await cancelInsumoPayment(p.id);
-                                } else {
-                                  await cancelPendingPayment(p.id);
-                                }
-                                showFeedback(`Pago de ${st?.name || 'alumna'} cancelado.`, 'info');
-                              } catch (err) {
-                                showFeedback(err.message || 'Error al cancelar', 'danger');
-                              }
-                            }}
+                            onClick={() => setPendingDeleteModal({
+                              payment: p,
+                              studentName: st?.name || 'la alumna'
+                            })}
                             className="btn-tuti"
                             style={{
                               fontSize: '11px',
@@ -656,9 +747,9 @@ export default function PaymentsTab({ showFeedback }) {
                               fontWeight: 700,
                               cursor: 'pointer'
                             }}
-                            title="Cancelar solicitud de pago y eliminar deuda"
+                            title={p.isInsumo ? 'Eliminar deuda pendiente definitivamente' : 'Cancelar solicitud de pago y eliminar deuda'}
                           >
-                            ✕ Cancelar
+                            {p.isInsumo ? '✕ Eliminar' : '✕ Cancelar'}
                           </button>
                         </div>
                       </div>
@@ -907,8 +998,8 @@ export default function PaymentsTab({ showFeedback }) {
                       const badgeStyle = getMethodBadgeStyle(details.methodType);
                       return (
                         <div key={p.id} className="stat-card-modern animate-slide-up" style={{ padding: '16px 20px', borderRadius: '20px', backgroundColor: 'var(--bg-crema-claro)', border: 'none', boxShadow: 'none' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+                            <div style={{ flex: 1, minWidth: 0 }}>
                               <h4 style={{ fontSize: '14px', fontWeight: 700, color: 'var(--gris-oscuro)', margin: 0 }}>{st?.name || 'Alumno'}</h4>
                               <div style={{ fontSize: '11px', color: 'var(--gris-medio)', marginTop: '4px', marginBottom: 0, display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                 {p.isInsumo ? (
@@ -936,9 +1027,29 @@ export default function PaymentsTab({ showFeedback }) {
                                 </span>
                               </div>
                             </div>
-                            <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--gris-oscuro)' }}>
-                              ${p.amount.toLocaleString('es-AR')}
-                            </span>
+                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px', flexShrink: 0 }}>
+                              <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--gris-oscuro)' }}>
+                                ${p.amount.toLocaleString('es-AR')}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => openRevokeConfirmedModal(p, st)}
+                                style={{
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  padding: '4px 10px',
+                                  borderRadius: '10px',
+                                  backgroundColor: '#FFF5F5',
+                                  color: '#E53E3E',
+                                  border: '1px solid #FED7D7',
+                                  cursor: 'pointer',
+                                  whiteSpace: 'nowrap'
+                                }}
+                                title={p.isInsumo ? 'Anular pago y volver insumo a pendientes' : 'Eliminar pago aceptado y descontar créditos'}
+                              >
+                                {p.isInsumo ? '↩ Volver a pendiente' : '✕ Eliminar'}
+                              </button>
+                            </div>
                           </div>
                         </div>
                       );
@@ -1190,6 +1301,305 @@ export default function PaymentsTab({ showFeedback }) {
                 style={{ flex: 1 }}
               >
                 {isProcessingBulk ? 'Procesando...' : 'Confirmar'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Modal de Validación y Reconfirmación para Eliminar/Revertir Pago Confirmado */}
+      {revokeModal && createPortal(
+        <div
+          className="tuti-modal"
+          onClick={() => !isProcessingRevoke && setRevokeModal(null)}
+          style={{
+            position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+            backgroundColor: 'rgba(30, 27, 22, 0.45)', backdropFilter: 'blur(4px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            zIndex: 1050, padding: '16px'
+          }}
+        >
+          <div
+            className="clay-card animate-slide-up"
+            onClick={e => e.stopPropagation()}
+            style={{
+              width: '100%', maxWidth: '420px', backgroundColor: 'var(--blanco)', padding: '24px',
+              borderRadius: '24px', boxShadow: '0 12px 36px rgba(44, 38, 30, 0.18)'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+              <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--gris-oscuro)', margin: 0 }}>
+                {revokeModal.step === 'usage_warning'
+                  ? '⚠️ Créditos en uso / Saldo negativo'
+                  : revokeModal.payment?.isInsumo
+                    ? 'Revertir pago de insumo'
+                    : 'Confirmar eliminación de pago'}
+              </h3>
+              <button
+                type="button"
+                disabled={isProcessingRevoke}
+                onClick={() => setRevokeModal(null)}
+                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--gris-medio)' }}
+              >
+                <svg style={{ width: '20px', height: '20px' }} fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            {revokeModal.step === 'loading' && (
+              <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--gris-medio)', fontSize: '14px' }}>
+                Verificando saldo y reservas de la alumna...
+              </div>
+            )}
+
+            {revokeModal.step === 'error' && (
+              <div>
+                <p style={{ fontSize: '13px', color: '#C53030', backgroundColor: '#FFF5F5', padding: '12px', borderRadius: '12px', border: '1px solid #FED7D7' }}>
+                  {revokeModal.error}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setRevokeModal(null)}
+                  className="btn-tuti btn-secondary"
+                  style={{ width: '100%', marginTop: '12px' }}
+                >
+                  Cerrar
+                </button>
+              </div>
+            )}
+
+            {revokeModal.step === 'usage_warning' && revokeModal.preview && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <div style={{
+                  backgroundColor: revokeModal.preview.willGoNegative ? '#FFF5F5' : '#FFFBEB',
+                  border: `1px solid ${revokeModal.preview.willGoNegative ? '#FEB2B2' : '#FCD34D'}`,
+                  borderRadius: '16px',
+                  padding: '14px',
+                  fontSize: '13px',
+                  color: revokeModal.preview.willGoNegative ? '#9B2C2C' : '#92400E',
+                  lineHeight: 1.5
+                }}>
+                  <p style={{ margin: '0 0 8px', fontWeight: 700 }}>
+                    {revokeModal.studentName} ya utilizó créditos o tiene reservas registradas desde este pago.
+                  </p>
+                  <p style={{ margin: 0 }}>
+                    {revokeModal.preview.bookingsSincePaymentCount > 0
+                      ? `Tiene ${revokeModal.preview.bookingsSincePaymentCount} reserva(s)/clase(s) registradas desde este pago`
+                      : 'Su saldo disponible es menor a los créditos del pack'}
+                    {revokeModal.preview.activeFutureBookingsCount > 0
+                      ? ` (${revokeModal.preview.activeFutureBookingsCount} activa(s) próximamente).`
+                      : '.'}
+                    {' '}Al descontar <strong>{revokeModal.preview.creditsToDeduct}</strong> créditos, su saldo pasará de{' '}
+                    <strong>{revokeModal.preview.currentCredits}</strong> a{' '}
+                    <strong style={{ color: revokeModal.preview.willGoNegative ? '#C53030' : 'inherit' }}>
+                      {revokeModal.preview.projectedCredits}
+                    </strong>
+                    {revokeModal.preview.willGoNegative ? ' (quedará en negativo).' : '.'}
+                  </p>
+                </div>
+
+                <div style={{
+                  backgroundColor: 'var(--bg-crema-claro)',
+                  borderRadius: '14px',
+                  padding: '12px 14px',
+                  fontSize: '12px',
+                  color: 'var(--gris-oscuro)',
+                  display: 'flex',
+                  justifyContent: 'space-between'
+                }}>
+                  <span>Pago a anular: <strong>${Number(revokeModal.payment.amount || 0).toLocaleString('es-AR')}</strong></span>
+                  <span>Créditos: <strong>-{revokeModal.preview.creditsToDeduct}</strong></span>
+                </div>
+
+                <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setRevokeModal(null)}
+                    className="btn-tuti btn-secondary"
+                    style={{ flex: 1, backgroundColor: 'var(--bg-crema)', color: 'var(--gris-oscuro)' }}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRevokeModal(prev => prev ? { ...prev, step: 'final_confirm' } : null)}
+                    className="btn-tuti"
+                    style={{
+                      flex: 1,
+                      backgroundColor: '#DD6B20',
+                      color: '#fff',
+                      border: 'none',
+                      fontWeight: 700
+                    }}
+                  >
+                    Entendido, continuar
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {revokeModal.step === 'final_confirm' && revokeModal.preview && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <p style={{ fontSize: '13px', color: 'var(--gris-oscuro)', margin: 0, lineHeight: 1.5 }}>
+                  Vas a eliminar el pago confirmado de <strong>{revokeModal.studentName}</strong> por{' '}
+                  <strong>${Number(revokeModal.payment.amount || 0).toLocaleString('es-AR')}</strong> ({revokeModal.preview.creditsToDeduct} créditos).
+                </p>
+
+                <div style={{
+                  backgroundColor: 'var(--bg-crema-claro)',
+                  borderRadius: '14px',
+                  padding: '12px 14px',
+                  fontSize: '12px',
+                  color: 'var(--gris-oscuro)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px'
+                }}>
+                  <div>• Saldo de la alumna: <strong>{revokeModal.preview.currentCredits} → {revokeModal.preview.projectedCredits}</strong>{revokeModal.preview.willGoNegative ? ' (saldo negativo)' : ''}</div>
+                  <div>• El monto saldrá de <strong>lo recaudado</strong> y de <strong>Reportes</strong> (queda oculto como anulado para auditoría).</div>
+                  <div>• Se enviará una notificación a <strong>{revokeModal.studentName}</strong>.</div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
+                  <button
+                    type="button"
+                    disabled={isProcessingRevoke}
+                    onClick={() => setRevokeModal(null)}
+                    className="btn-tuti btn-secondary"
+                    style={{ flex: 1, backgroundColor: 'var(--bg-crema)', color: 'var(--gris-oscuro)' }}
+                  >
+                    Volver
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isProcessingRevoke}
+                    onClick={handleExecuteRevoke}
+                    className="btn-tuti"
+                    style={{
+                      flex: 1,
+                      backgroundColor: '#E53E3E',
+                      color: '#fff',
+                      border: 'none',
+                      fontWeight: 700
+                    }}
+                  >
+                    {isProcessingRevoke ? 'Eliminando...' : 'Sí, eliminar pago'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {revokeModal.step === 'insumo_revert_confirm' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <p style={{ fontSize: '13px', color: 'var(--gris-oscuro)', margin: 0, lineHeight: 1.5 }}>
+                  ¿Confirmás revertir el pago de insumo de <strong>{revokeModal.studentName}</strong> por{' '}
+                  <strong>${Number(revokeModal.payment.amount || 0).toLocaleString('es-AR')}</strong>?
+                </p>
+                <div style={{
+                  backgroundColor: 'var(--bg-crema-claro)',
+                  borderRadius: '14px',
+                  padding: '12px 14px',
+                  fontSize: '12px',
+                  color: 'var(--gris-oscuro)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px'
+                }}>
+                  <div>• El monto saldrá de <strong>lo recaudado</strong> y de <strong>Reportes</strong>.</div>
+                  <div>• Volverá a aparecer en la pestaña <strong>Pendientes</strong> por si fue un error y todavía lo debe (desde allí podrás eliminarlo del todo).</div>
+                  <div>• Se enviará una notificación a <strong>{revokeModal.studentName}</strong>.</div>
+                </div>
+                <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
+                  <button
+                    type="button"
+                    disabled={isProcessingRevoke}
+                    onClick={() => setRevokeModal(null)}
+                    className="btn-tuti btn-secondary"
+                    style={{ flex: 1, backgroundColor: 'var(--bg-crema)', color: 'var(--gris-oscuro)' }}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isProcessingRevoke}
+                    onClick={handleExecuteRevoke}
+                    className="btn-tuti"
+                    style={{
+                      flex: 1,
+                      backgroundColor: '#E53E3E',
+                      color: '#fff',
+                      border: 'none',
+                      fontWeight: 700
+                    }}
+                  >
+                    {isProcessingRevoke ? 'Procesando...' : 'Volver a pendiente'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Modal de Reconfirmación para Eliminar/Cancelar Registro Pendiente */}
+      {pendingDeleteModal && createPortal(
+        <div
+          className="tuti-modal"
+          onClick={() => !isProcessingPendingDelete && setPendingDeleteModal(null)}
+          style={{
+            position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+            backgroundColor: 'rgba(30, 27, 22, 0.45)', backdropFilter: 'blur(4px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            zIndex: 1050, padding: '16px'
+          }}
+        >
+          <div
+            className="clay-card animate-slide-up"
+            onClick={e => e.stopPropagation()}
+            style={{
+              width: '100%', maxWidth: '400px', backgroundColor: 'var(--blanco)', padding: '24px',
+              borderRadius: '24px', boxShadow: '0 12px 36px rgba(44, 38, 30, 0.18)'
+            }}
+          >
+            <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--gris-oscuro)', margin: '0 0 12px' }}>
+              {pendingDeleteModal.payment.isInsumo ? 'Eliminar insumo pendiente' : 'Cancelar pago pendiente'}
+            </h3>
+            <p style={{ fontSize: '13px', color: 'var(--gris-oscuro)', margin: '0 0 18px', lineHeight: 1.5 }}>
+              {pendingDeleteModal.payment.isInsumo
+                ? `¿Estás seguro de eliminar por completo la deuda pendiente de ${pendingDeleteModal.studentName} ($${Number(pendingDeleteModal.payment.amount || 0).toLocaleString('es-AR')})? Se borrará definitivamente.`
+                : `¿Estás seguro de cancelar la solicitud de pago de ${pendingDeleteModal.studentName} ($${Number(pendingDeleteModal.payment.amount || 0).toLocaleString('es-AR')})? No se cargarán créditos y se eliminará la deuda pendiente.`}
+            </p>
+            <div style={{ display: 'flex', gap: '10px' }}>
+              <button
+                type="button"
+                disabled={isProcessingPendingDelete}
+                onClick={() => setPendingDeleteModal(null)}
+                className="btn-tuti btn-secondary"
+                style={{ flex: 1, backgroundColor: 'var(--bg-crema)', color: 'var(--gris-oscuro)' }}
+              >
+                Volver
+              </button>
+              <button
+                type="button"
+                disabled={isProcessingPendingDelete}
+                onClick={handleExecutePendingDelete}
+                className="btn-tuti"
+                style={{
+                  flex: 1,
+                  backgroundColor: '#E53E3E',
+                  color: '#fff',
+                  border: 'none',
+                  fontWeight: 700
+                }}
+              >
+                {isProcessingPendingDelete
+                  ? 'Eliminando...'
+                  : pendingDeleteModal.payment.isInsumo
+                    ? 'Sí, eliminar del todo'
+                    : 'Sí, cancelar pago'}
               </button>
             </div>
           </div>
