@@ -404,6 +404,22 @@ export const apiService = {
     return handleResponse(res);
   },
 
+  getRevokePaymentPreview: async (paymentId) => {
+    const res = await fetch(`${API_URL}/payments/${paymentId}/revoke-preview?t=${Date.now()}`, {
+      cache: 'no-store'
+    });
+    return handleResponse(res);
+  },
+
+  revokeConfirmedPayment: async (paymentId, { confirmed = true, forceWithUsedCredits = false } = {}) => {
+    const res = await fetch(`${API_URL}/payments/${paymentId}/revoke`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmed, forceWithUsedCredits })
+    });
+    return handleResponse(res);
+  },
+
   confirmInsumoPayment: async (insumoId) => {
     const res = await fetch(`${API_URL}/insumos/${insumoId}/confirm`, {
       method: 'PUT',
@@ -414,6 +430,14 @@ export const apiService = {
 
   cancelInsumoPayment: async (insumoId) => {
     const res = await fetch(`${API_URL}/insumos/${insumoId}/cancel`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' }
+    });
+    return handleResponse(res);
+  },
+
+  revertInsumoPayment: async (insumoId) => {
+    const res = await fetch(`${API_URL}/insumos/${insumoId}/revert`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' }
     });

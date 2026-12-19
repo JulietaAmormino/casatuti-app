@@ -11,11 +11,10 @@ export default function ReportRevenue() {
   const allRevenue = useMemo(() => {
     const unified = [];
 
-    // Pagos (Clases / Packs) - Solo considerar pagos confirmados (status === 'CONFIRMED' o equivalente)
-    // Asumiendo que status === 'PAID' o 'CONFIRMED' o sin status
+    // Pagos (Clases / Packs) - Solo considerar pagos confirmados (excluir PENDING, FREE y CANCELLED)
     payments.forEach(p => {
-      if (p.status === 'PENDING') return; // ignorar pagos pendientes
-      if (p.status === 'FREE' || !p.amount || p.amount <= 0) return; // ignorar bonificaciones o créditos gratis sin cobro
+      if (p.status === 'PENDING' || p.status === 'FREE' || p.status === 'CANCELLED') return;
+      if (!p.amount || p.amount <= 0) return;
 
       // Obtener nombre del alumno
       const user = users?.find(u => u.id === p.studentId);
@@ -33,14 +32,15 @@ export default function ReportRevenue() {
       });
     });
 
-    // Horneados
+    // Horneados / Insumos pagados
     bakes.forEach(b => {
+      if (!b.isPaid || !b.price || b.price <= 0) return;
       unified.push({
         id: `bake_${b.id}`,
         date: b.date,
         amount: b.price || 0,
-        category: 'Horneados',
-        description: 'Servicio de Horneado',
+        category: b.type === 'ARCILLA' ? 'Arcilla Extra' : 'Horneados',
+        description: b.description || 'Servicio de Horneado',
         studentName: b.studentName || 'Alumno Desconocido',
         paymentMethod: b.paymentMethod === 'TRANSF' ? 'Transferencia' : 'Contado',
         originalRecord: b
