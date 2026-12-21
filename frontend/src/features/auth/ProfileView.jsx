@@ -5,6 +5,7 @@ import LockIcon from '@mui/icons-material/Lock';
 import ContactMailIcon from '@mui/icons-material/ContactMail';
 import CameraAltIcon from '@mui/icons-material/CameraAlt';
 import BadgeIcon from '@mui/icons-material/Badge';
+import AlertBanner from '../../components/AlertBanner';
 
 export default function ProfileView() {
   const { currentUser, updateUserAction, updateUserPasswordAction } = useApp();
@@ -123,9 +124,14 @@ export default function ProfileView() {
         </div>
 
         {message && (
-          <div className={`alert-banner ${message.type === 'error' ? 'danger' : 'success'}`} style={{ position: 'relative', top: 'auto', left: 'auto', transform: 'none', width: '100%', animation: 'none', marginBottom: '20px', zIndex: 1 }}>
-            {message.text}
-          </div>
+          <AlertBanner
+            type={message.type === 'error' ? 'danger' : 'success'}
+            inline
+            style={{ marginBottom: '20px' }}
+            onClose={() => setMessage(null)}
+          >
+            <span>{message.text}</span>
+          </AlertBanner>
         )}
 
         <form onSubmit={handleSubmitProfile} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -256,9 +262,14 @@ export default function ProfileView() {
         </div>
 
         {passMessage && (
-          <div className={`alert-banner ${passMessage.type === 'error' ? 'danger' : 'success'}`} style={{ position: 'relative', top: 'auto', left: 'auto', transform: 'none', width: '100%', animation: 'none', marginBottom: '20px', zIndex: 1 }}>
-            {passMessage.text}
-          </div>
+          <AlertBanner
+            type={passMessage.type === 'error' ? 'danger' : 'success'}
+            inline
+            style={{ marginBottom: '20px' }}
+            onClose={() => setPassMessage(null)}
+          >
+            <span>{passMessage.text}</span>
+          </AlertBanner>
         )}
 
         <form onSubmit={handleSubmitPassword} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>

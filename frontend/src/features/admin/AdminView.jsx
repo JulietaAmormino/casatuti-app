@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
+import AlertBanner from '../../components/AlertBanner';
 import DashboardTab  from './tabs/DashboardTab';
 import StudentsTab   from './tabs/StudentsTab';
 import TeachersTab   from './tabs/TeachersTab';
@@ -24,14 +25,29 @@ export default function AdminView({ activeTab = 'dashboard', setActiveTab = () =
   const { users, studentProfiles, classes, bookings, payments, currentUser } = useApp();
 
   const [alertMsg, setAlertMsg]       = useState({ text: '', type: '' });
+  const feedbackTimerRef = useRef(null);
   const [editUserId, setEditUserId]   = useState(null); // null = modal cerrado
   const [studentsFilter, setStudentsFilter] = useState(null);
 
   const students = users.filter(u => u.role === 'ALUMNO');
 
+  const closeFeedback = () => {
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+    setAlertMsg({ text: '', type: '' });
+  };
+
   const showFeedback = (text, type = 'info') => {
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current);
+    }
     setAlertMsg({ text, type });
-    setTimeout(() => setAlertMsg({ text: '', type: '' }), 4000);
+    feedbackTimerRef.current = setTimeout(() => {
+      setAlertMsg({ text: '', type: '' });
+      feedbackTimerRef.current = null;
+    }, 4000);
   };
 
   const openEdit  = (user) => setEditUserId(user.id);
@@ -51,9 +67,12 @@ export default function AdminView({ activeTab = 'dashboard', setActiveTab = () =
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
       {alertMsg.text && (
-        <div className={`alert-banner ${alertMsg.type === 'danger' ? 'danger' : 'info'}`}>
+        <AlertBanner
+          type={alertMsg.type === 'danger' ? 'danger' : (alertMsg.type === 'warning' ? 'warning' : (alertMsg.type === 'success' ? 'success' : 'info'))}
+          onClose={closeFeedback}
+        >
           <span>{alertMsg.text}</span>
-        </div>
+        </AlertBanner>
       )}
 
       {/* Modern Welcome Banner for Admin */}

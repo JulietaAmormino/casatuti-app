@@ -9,6 +9,7 @@ import PauseCircleOutlinedIcon from '@mui/icons-material/PauseCircleOutlined';
 import GroupsIcon from '@mui/icons-material/Groups';
 import EventIcon from '@mui/icons-material/Event';
 import { formatDateDDMMYYYY } from '../../utils/dateUtils';
+import AlertBanner from '../../components/AlertBanner';
 
 export default function ClasesTabProfe({
   currentUser,
@@ -26,7 +27,7 @@ export default function ClasesTabProfe({
   const [activeClassId, setActiveClassId] = useState(null);
   const [view, setView] = useState('CALENDAR'); // CALENDAR | ROSTER
   const [pauseRequests, setPauseRequests] = useState({}); // { 'classId-date': 'PENDING' | 'APPROVED' | 'REJECTED' }
-  
+
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [bakeModal, setBakeModal] = useState({ isOpen: false, studentId: null, studentName: null, price: '', paymentMethod: 'CONTADO' });
@@ -57,7 +58,7 @@ export default function ClasesTabProfe({
 
   const daysInMonth = getDaysInMonth(currentMonth);
   const firstDay = getFirstDayOfMonth(currentMonth);
-  
+
   // Días para renderizar celdas en blanco al principio
   const blanks = Array(firstDay).fill(null);
   // Días del mes
@@ -74,7 +75,7 @@ export default function ClasesTabProfe({
     const month = String(currentMonth.getMonth() + 1).padStart(2, '0');
     const dayStr = String(day).padStart(2, '0');
     const fullDate = `${year}-${month}-${dayStr}`;
-    
+
     setSelectedDateStr(fullDate);
   };
 
@@ -91,10 +92,10 @@ export default function ClasesTabProfe({
         ...prev,
         [`${pauseModal.classInfo.id}-${pauseModal.dateStr}`]: 'PENDING'
       }));
-      
+
       // Enviar solicitud de pausa real a través del backend/alerta
       await requestClassPauseAction(pauseModal.classInfo.id, pauseModal.classInfo.name, pauseModal.dateStr, currentUser.name);
-      
+
       setSuccessMessage(`Solicitud de pausa enviada al administrador para la clase del ${pauseModal.dateStr}.`);
       setTimeout(() => setSuccessMessage(''), 4000);
       setPauseModal({ isOpen: false, classInfo: null, dateStr: null });
@@ -135,7 +136,7 @@ export default function ClasesTabProfe({
   const handleRemoveStudent = async (booking) => {
     const studentProf = studentProfiles?.find(p => p.studentId === booking.studentId);
     const isNegative = (studentProf?.classCredits ?? 0) <= 0;
-    const msgConfirm = isNegative 
+    const msgConfirm = isNegative
       ? `¿Seguro que querés quitar a ${booking.studentName} de esta clase? Se saldará su saldo a cuenta y volverá a 0 créditos.`
       : `¿Seguro que querés quitar a ${booking.studentName} de esta clase y devolverle el crédito?`;
 
@@ -191,14 +192,26 @@ export default function ClasesTabProfe({
     <>
       {/* Banners Globales */}
       {errorMessage && (
-        <div className="alert-banner danger animate-slide-up" style={{ marginBottom: '16px' }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><WarningAmberIcon style={{ fontSize: '18px' }} /> {errorMessage}</span>
-        </div>
+        <AlertBanner
+          type="danger"
+          className="animate-slide-up"
+          style={{ marginBottom: '16px' }}
+          onClose={() => setErrorMessage('')}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <WarningAmberIcon style={{ fontSize: '18px' }} /> {errorMessage}
+          </span>
+        </AlertBanner>
       )}
       {successMessage && (
-        <div className="alert-banner info animate-slide-up" style={{ marginBottom: '16px' }}>
+        <AlertBanner
+          type="info"
+          className="animate-slide-up"
+          style={{ marginBottom: '16px' }}
+          onClose={() => setSuccessMessage('')}
+        >
           <span>{successMessage}</span>
-        </div>
+        </AlertBanner>
       )}
 
       {view === 'CALENDAR' && (
@@ -233,16 +246,16 @@ export default function ClasesTabProfe({
                 const dayClasses = getClassesForDate(currentMonth.getFullYear(), currentMonth.getMonth(), d);
                 const hasClasses = dayClasses.length > 0;
                 const isSelected = selectedDateStr === `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-                
+
                 return (
-                  <div 
-                    key={d} 
+                  <div
+                    key={d}
                     onClick={() => hasClasses ? handleDayClick(d) : null}
-                    style={{ 
-                      height: '40px', 
-                      display: 'flex', 
+                    style={{
+                      height: '40px',
+                      display: 'flex',
                       flexDirection: 'column',
-                      justifyContent: 'center', 
+                      justifyContent: 'center',
                       alignItems: 'center',
                       borderRadius: '8px',
                       cursor: hasClasses ? 'pointer' : 'default',
@@ -269,72 +282,73 @@ export default function ClasesTabProfe({
               <h3 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--gris-oscuro)', marginBottom: '12px' }}>
                 Clases del {formatDateDDMMYYYY(selectedDateStr)}
               </h3>
-              
+
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 {getClassesForDate(
-                  parseInt(selectedDateStr.split('-')[0]), 
-                  parseInt(selectedDateStr.split('-')[1]) - 1, 
+                  parseInt(selectedDateStr.split('-')[0]),
+                  parseInt(selectedDateStr.split('-')[1]) - 1,
                   parseInt(selectedDateStr.split('-')[2])
                 ).map(c => {
                   const requestStatus = pauseRequests[`${c.id}-${selectedDateStr}`];
-                  
+
                   return (
-                  <div key={c.id} className="clay-card animate-slide-up" style={{ padding: '16px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div>
-                        <h4 style={{ fontSize: '16px', fontWeight: 700, color: 'var(--gris-oscuro)', margin: 0 }}>
-                          {c.name}
-                        </h4>
-                        <span style={{ fontSize: '12px', color: 'var(--gris-medio)', fontWeight: 600 }}>{c.time} · {c.sucursal}</span>
+                    <div key={c.id} className="clay-card animate-slide-up" style={{ padding: '16px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div>
+                          <h4 style={{ fontSize: '16px', fontWeight: 700, color: 'var(--gris-oscuro)', margin: 0 }}>
+                            {c.name}
+                          </h4>
+                          <span style={{ fontSize: '12px', color: 'var(--gris-medio)', fontWeight: 600 }}>{c.time} · {c.sucursal}</span>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '8px', marginTop: '16px' }}>
+                        <button
+                          onClick={() => handleVerAlumnos(c.id)}
+                          className="btn-tuti btn-primary-clay"
+                          style={{ flex: 1, padding: '8px', fontSize: '12px', justifyContent: 'center', display: 'flex', alignItems: 'center', gap: '4px' }}
+                        >
+                          <GroupsIcon style={{ fontSize: '18px' }} /> Ver Alumnos/as
+                        </button>
+
+                        {requestStatus === 'PENDING' ? (
+                          <button
+                            className="btn-tuti btn-secondary"
+                            style={{ padding: '8px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'not-allowed', opacity: 0.7 }}
+                            disabled
+                          >
+                            <PauseCircleOutlinedIcon style={{ fontSize: '16px' }} /> Pendiente
+                          </button>
+                        ) : requestStatus === 'APPROVED' ? (
+                          <button
+                            className="btn-tuti btn-primary-oliva"
+                            style={{ padding: '8px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'not-allowed' }}
+                            disabled
+                          >
+                            <PauseCircleOutlinedIcon style={{ fontSize: '16px' }} /> Aprobada
+                          </button>
+                        ) : requestStatus === 'REJECTED' ? (
+                          <button
+                            className="btn-tuti btn-danger"
+                            style={{ padding: '8px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'not-allowed' }}
+                            disabled
+                          >
+                            <PauseCircleOutlinedIcon style={{ fontSize: '16px' }} /> Rechazada
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => setPauseModal({ isOpen: true, classInfo: c, dateStr: selectedDateStr })}
+                            className="btn-tuti btn-secondary"
+                            style={{ padding: '8px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px' }}
+                            title="Solicitar pausa"
+                          >
+                            <PauseCircleOutlinedIcon style={{ fontSize: '16px' }} /> Solicitud de pausa
+                          </button>
+                        )}
                       </div>
                     </div>
-                    
-                    <div style={{ display: 'flex', gap: '8px', marginTop: '16px' }}>
-                      <button 
-                        onClick={() => handleVerAlumnos(c.id)}
-                        className="btn-tuti btn-primary-clay" 
-                        style={{ flex: 1, padding: '8px', fontSize: '12px', justifyContent: 'center', display: 'flex', alignItems: 'center', gap: '4px' }}
-                      >
-                        <GroupsIcon style={{ fontSize: '18px' }} /> Ver Alumnos/as
-                      </button>
-                      
-                      {requestStatus === 'PENDING' ? (
-                        <button 
-                          className="btn-tuti btn-secondary" 
-                          style={{ padding: '8px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'not-allowed', opacity: 0.7 }}
-                          disabled
-                        >
-                          <PauseCircleOutlinedIcon style={{ fontSize: '16px' }} /> Pendiente
-                        </button>
-                      ) : requestStatus === 'APPROVED' ? (
-                        <button 
-                          className="btn-tuti btn-primary-oliva" 
-                          style={{ padding: '8px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'not-allowed' }}
-                          disabled
-                        >
-                          <PauseCircleOutlinedIcon style={{ fontSize: '16px' }} /> Aprobada
-                        </button>
-                      ) : requestStatus === 'REJECTED' ? (
-                        <button 
-                          className="btn-tuti btn-danger" 
-                          style={{ padding: '8px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'not-allowed' }}
-                          disabled
-                        >
-                          <PauseCircleOutlinedIcon style={{ fontSize: '16px' }} /> Rechazada
-                        </button>
-                      ) : (
-                        <button 
-                          onClick={() => setPauseModal({ isOpen: true, classInfo: c, dateStr: selectedDateStr })}
-                          className="btn-tuti btn-secondary" 
-                          style={{ padding: '8px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px' }}
-                          title="Solicitar pausa"
-                        >
-                          <PauseCircleOutlinedIcon style={{ fontSize: '16px' }} /> Solicitud de pausa
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )})}
+                  )
+                })}
               </div>
             </div>
           )}
@@ -345,8 +359,8 @@ export default function ClasesTabProfe({
         <div className="animate-slide-up">
           {/* Cabecera del Roster */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
-            <button 
-              onClick={() => setView('CALENDAR')} 
+            <button
+              onClick={() => setView('CALENDAR')}
               style={{ background: 'var(--blanco)', border: '1px solid var(--gris-claro)', borderRadius: '50%', width: '36px', height: '36px', display: 'flex', justifyContent: 'center', alignItems: 'center', cursor: 'pointer', boxShadow: 'var(--shadow-flat)' }}
             >
               <ArrowBackIcon style={{ color: 'var(--gris-oscuro)', fontSize: '20px' }} />
@@ -414,7 +428,7 @@ export default function ClasesTabProfe({
                         <button onClick={() => setBakeModal({ isOpen: true, studentId: b.studentId, studentName: b.studentName, price: '', paymentMethod: 'CONTADO' })} className="btn-tuti btn-secondary" style={{ padding: '8px 16px', fontSize: '12px', flex: 1, justifyContent: 'center' }}>
                           Registrar horneado
                         </button>
-                        <button 
+                        <button
                           onClick={() => handleRemoveStudent(b)}
                           title="Quitar de la clase y devolver crédito"
                           className="btn-tuti btn-danger"
@@ -443,11 +457,11 @@ export default function ClasesTabProfe({
             <form onSubmit={handleRegisterBake} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <label style={{ fontSize: '12px', fontWeight: '700', color: 'var(--gris-medio)' }}>Precio Total ($) *</label>
-                <input type="number" className="input-tuti" placeholder="Ej. 1500" value={bakeModal.price} onChange={(e) => setBakeModal({...bakeModal, price: e.target.value})} required />
+                <input type="number" className="input-tuti" placeholder="Ej. 1500" value={bakeModal.price} onChange={(e) => setBakeModal({ ...bakeModal, price: e.target.value })} required />
               </div>
               <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <label style={{ fontSize: '12px', fontWeight: '700', color: 'var(--gris-medio)' }}>Método de Pago *</label>
-                <select className="input-tuti" value={bakeModal.paymentMethod} onChange={(e) => setBakeModal({...bakeModal, paymentMethod: e.target.value})}>
+                <select className="input-tuti" value={bakeModal.paymentMethod} onChange={(e) => setBakeModal({ ...bakeModal, paymentMethod: e.target.value })}>
                   <option value="CONTADO">Efectivo / contado</option>
                   <option value="TRANSF">Transferencia</option>
                 </select>
@@ -468,7 +482,7 @@ export default function ClasesTabProfe({
           <div className="modal-content animate-slide-up" style={{ maxWidth: '400px' }}>
             <h3 style={{ fontSize: '18px', fontWeight: 'bold', marginBottom: '16px', color: 'var(--gris-oscuro)' }}>Solicitar pausa de clase</h3>
             <p style={{ fontSize: '13px', color: 'var(--gris-medio)', marginBottom: '16px', lineHeight: '1.4' }}>
-              Estás por enviar una solicitud al administrador para pausar la clase <strong>{pauseModal.classInfo?.name}</strong> del día <strong>{formatDateDDMMYYYY(pauseModal.dateStr)}</strong>. 
+              Estás por enviar una solicitud al administrador para pausar la clase <strong>{pauseModal.classInfo?.name}</strong> del día <strong>{formatDateDDMMYYYY(pauseModal.dateStr)}</strong>.
               Los alumnos/as inscriptos/as serán notificados si la pausa es aprobada.
             </p>
             <div style={{ display: 'flex', gap: '12px', marginTop: '8px' }}>

@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import PaletteIcon from '@mui/icons-material/Palette';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import logoH from '../../assets/logoH.png';
+import AlertBanner from '../../components/AlertBanner';
 
 export default function LoginView() {
   const { loginAction, forgotPasswordAction } = useApp();
@@ -86,10 +87,15 @@ export default function LoginView() {
               </h2>
 
               {error && (
-                <div className="alert-banner danger" style={{ padding: '12px', fontSize: '13px', marginBottom: '16px', display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  <WarningAmberIcon style={{ fontSize: '20px' }} />
-                  <div>{error}</div>
-                </div>
+                <AlertBanner
+                  type="danger"
+                  inline
+                  style={{ padding: '12px', fontSize: '13px', marginBottom: '16px' }}
+                  onClose={() => setError('')}
+                >
+                  <WarningAmberIcon style={{ fontSize: '20px', flexShrink: 0 }} />
+                  <span>{error}</span>
+                </AlertBanner>
               )}
 
               <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -161,10 +167,15 @@ export default function LoginView() {
               </p>
 
               {error && (
-                <div className="alert-banner danger" style={{ padding: '12px', fontSize: '13px', marginBottom: '16px', display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  <WarningAmberIcon style={{ fontSize: '20px' }} />
-                  <div>{error}</div>
-                </div>
+                <AlertBanner
+                  type="danger"
+                  inline
+                  style={{ padding: '12px', fontSize: '13px', marginBottom: '16px' }}
+                  onClose={() => setError('')}
+                >
+                  <WarningAmberIcon style={{ fontSize: '20px', flexShrink: 0 }} />
+                  <span>{error}</span>
+                </AlertBanner>
               )}
 
               <form onSubmit={handleForgotSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>

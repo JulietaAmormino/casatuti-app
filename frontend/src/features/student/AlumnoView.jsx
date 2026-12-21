@@ -320,6 +320,8 @@ export default function AlumnoView({ activeTab = 'inicio', setActiveTab }) {
             myAlerts={myAlerts}
             bookingError={bookingError}
             successMessage={successMessage}
+            onClearBookingError={() => setBookingError('')}
+            onClearSuccessMessage={() => setSuccessMessage('')}
             classes={classes}
             payments={payments}
             bakes={bakes}
@@ -353,6 +355,8 @@ export default function AlumnoView({ activeTab = 'inicio', setActiveTab }) {
             clearInitialReschedule={() => setInitialRescheduleBookingId(null)}
             bookingError={bookingError}
             successMessage={successMessage}
+            onClearBookingError={() => setBookingError('')}
+            onClearSuccessMessage={() => setSuccessMessage('')}
             waitlist={waitlist}
             onJoinWaitlist={joinWaitlistAction}
             currentUser={currentUser}
