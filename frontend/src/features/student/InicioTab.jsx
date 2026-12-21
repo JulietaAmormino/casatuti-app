@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import NotificationsIcon from '@mui/icons-material/Notifications';
+import AlertBanner from '../../components/AlertBanner';
 import LocationOnIcon from '@mui/icons-material/LocationOn';
 import { useApp } from '../../context/AppContext';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -29,6 +30,7 @@ export default function InicioTab({
   payments,
   bakes,
   resolveAlertAction,
+  onClearBookingError,
   onCancel,
   onReprogramar,
   onOpenBuyModal,
@@ -231,26 +233,27 @@ export default function InicioTab({
 
       {/* Alertas */}
       {bookingError && (
-        <div className="alert-banner danger animate-slide-up">
+        <AlertBanner
+          type="danger"
+          className="animate-slide-up"
+          onClose={onClearBookingError}
+        >
           <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
             <WarningAmberIcon style={{ fontSize: '18px' }} /> {bookingError}
           </span>
-        </div>
+        </AlertBanner>
       )}
       {myAlerts.map(a => (
-        <div key={a.id} className="alert-banner info animate-slide-up" style={{ justifyContent: 'space-between' }}>
+        <AlertBanner
+          key={a.id}
+          type="info"
+          className="animate-slide-up"
+          onClose={resolveAlertAction ? () => resolveAlertAction(a.id) : undefined}
+        >
           <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <NotificationsIcon style={{ fontSize: '18px' }} /> {a.message}
           </span>
-          {resolveAlertAction && (
-            <button
-              onClick={() => resolveAlertAction(a.id)}
-              style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit', marginLeft: '12px', fontSize: '16px', fontWeight: 'bold', display: 'flex', alignItems: 'center' }}
-            >
-              ✕
-            </button>
-          )}
-        </div>
+        </AlertBanner>
       ))}
 
       {/* Reservas Activas */}

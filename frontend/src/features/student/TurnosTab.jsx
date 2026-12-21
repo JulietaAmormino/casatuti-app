@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import LocationOnIcon from '@mui/icons-material/LocationOn';
 import { formatDateDDMMYYYY } from '../../utils/dateUtils';
 import EventIcon from '@mui/icons-material/Event';
+import AlertBanner from '../../components/AlertBanner';
 
 const DAY_ABBR = { Lunes: 'LUN', Martes: 'MAR', 'Miércoles': 'MIÉ', Jueves: 'JUE', Viernes: 'VIE', Sábado: 'SÁB' };
 
@@ -21,6 +22,8 @@ export default function TurnosTab({
   onReschedule,
   bookingError,
   successMessage,
+  onClearBookingError,
+  onClearSuccessMessage,
   waitlist = [],
   onJoinWaitlist,
   currentUser,
@@ -132,14 +135,24 @@ export default function TurnosTab({
       </div>
 
       {bookingError && (
-        <div className="alert-banner danger animate-slide-up" style={{ marginBottom: '12px' }}>
-          {bookingError}
-        </div>
+        <AlertBanner
+          type="danger"
+          className="animate-slide-up"
+          style={{ marginBottom: '12px' }}
+          onClose={onClearBookingError}
+        >
+          <span>{bookingError}</span>
+        </AlertBanner>
       )}
       {successMessage && (
-        <div className="alert-banner info animate-slide-up" style={{ marginBottom: '12px' }}>
-          {successMessage}
-        </div>
+        <AlertBanner
+          type="info"
+          className="animate-slide-up"
+          style={{ marginBottom: '12px' }}
+          onClose={onClearSuccessMessage}
+        >
+          <span>{successMessage}</span>
+        </AlertBanner>
       )}
 
       {activeSubTab === 'reservar' && (

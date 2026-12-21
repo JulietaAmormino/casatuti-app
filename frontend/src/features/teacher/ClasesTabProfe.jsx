@@ -9,6 +9,7 @@ import PauseCircleOutlinedIcon from '@mui/icons-material/PauseCircleOutlined';
 import GroupsIcon from '@mui/icons-material/Groups';
 import EventIcon from '@mui/icons-material/Event';
 import { formatDateDDMMYYYY } from '../../utils/dateUtils';
+import AlertBanner from '../../components/AlertBanner';
 
 export default function ClasesTabProfe({
   currentUser,
@@ -191,14 +192,26 @@ export default function ClasesTabProfe({
     <>
       {/* Banners Globales */}
       {errorMessage && (
-        <div className="alert-banner danger animate-slide-up" style={{ marginBottom: '16px' }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><WarningAmberIcon style={{ fontSize: '18px' }} /> {errorMessage}</span>
-        </div>
+        <AlertBanner
+          type="danger"
+          className="animate-slide-up"
+          style={{ marginBottom: '16px' }}
+          onClose={() => setErrorMessage('')}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <WarningAmberIcon style={{ fontSize: '18px' }} /> {errorMessage}
+          </span>
+        </AlertBanner>
       )}
       {successMessage && (
-        <div className="alert-banner info animate-slide-up" style={{ marginBottom: '16px' }}>
+        <AlertBanner
+          type="info"
+          className="animate-slide-up"
+          style={{ marginBottom: '16px' }}
+          onClose={() => setSuccessMessage('')}
+        >
           <span>{successMessage}</span>
-        </div>
+        </AlertBanner>
       )}
 
       {view === 'CALENDAR' && (

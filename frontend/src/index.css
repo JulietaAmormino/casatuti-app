@@ -454,7 +454,7 @@ input {
 .alert-banner {
   display: flex;
   gap: 12px;
-  padding: 16px 24px;
+  padding: 14px 16px 14px 20px;
   border-radius: var(--radius-md);
   border: 1px solid transparent;
   align-items: center;
@@ -466,8 +466,45 @@ input {
   box-shadow: 0 10px 25px rgba(0,0,0,0.15);
   font-weight: 700;
   min-width: 300px;
-  justify-content: center;
+  max-width: calc(100vw - 32px);
+  justify-content: space-between;
+  box-sizing: border-box;
   animation: toastDrop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.alert-banner-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  line-height: 1.35;
+}
+
+.alert-banner-close {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background-color: rgba(0, 0, 0, 0.08);
+  color: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.alert-banner-close:hover {
+  background-color: rgba(0, 0, 0, 0.16);
+}
+
+.alert-banner-close:active {
+  transform: scale(0.92);
 }
 
 .alert-banner.danger {

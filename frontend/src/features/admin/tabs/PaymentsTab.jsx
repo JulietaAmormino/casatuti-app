@@ -245,14 +245,13 @@ export default function PaymentsTab({ showFeedback }) {
 
     try {
       const preview = await getRevokePaymentPreview(p.id);
-      const needsUsageWarning = preview.hasUsedCredits || preview.willGoNegative;
       setRevokeModal({
         payment: p,
         studentName: preview.studentName || studentName,
         loading: false,
         error: null,
         preview,
-        step: needsUsageWarning ? 'usage_warning' : 'final_confirm'
+        step: 'confirm'
       });
     } catch (err) {
       setRevokeModal(prev => prev ? {
@@ -1330,10 +1329,10 @@ export default function PaymentsTab({ showFeedback }) {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
               <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--gris-oscuro)', margin: 0 }}>
-                {revokeModal.step === 'usage_warning'
-                  ? '⚠️ Créditos en uso / Saldo negativo'
-                  : revokeModal.payment?.isInsumo
-                    ? 'Revertir pago de insumo'
+                {revokeModal.payment?.isInsumo
+                  ? 'Revertir pago de insumo'
+                  : (revokeModal.preview && (revokeModal.preview.hasUsedCredits || revokeModal.preview.willGoNegative))
+                    ? '⚠️ Confirmar eliminación de pago'
                     : 'Confirmar eliminación de pago'}
               </h3>
               <button
@@ -1370,82 +1369,42 @@ export default function PaymentsTab({ showFeedback }) {
               </div>
             )}
 
-            {revokeModal.step === 'usage_warning' && revokeModal.preview && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <div style={{
-                  backgroundColor: revokeModal.preview.willGoNegative ? '#FFF5F5' : '#FFFBEB',
-                  border: `1px solid ${revokeModal.preview.willGoNegative ? '#FEB2B2' : '#FCD34D'}`,
-                  borderRadius: '16px',
-                  padding: '14px',
-                  fontSize: '13px',
-                  color: revokeModal.preview.willGoNegative ? '#9B2C2C' : '#92400E',
-                  lineHeight: 1.5
-                }}>
-                  <p style={{ margin: '0 0 8px', fontWeight: 700 }}>
-                    {revokeModal.studentName} ya utilizó créditos o tiene reservas registradas desde este pago.
-                  </p>
-                  <p style={{ margin: 0 }}>
-                    {revokeModal.preview.bookingsSincePaymentCount > 0
-                      ? `Tiene ${revokeModal.preview.bookingsSincePaymentCount} reserva(s)/clase(s) registradas desde este pago`
-                      : 'Su saldo disponible es menor a los créditos del pack'}
-                    {revokeModal.preview.activeFutureBookingsCount > 0
-                      ? ` (${revokeModal.preview.activeFutureBookingsCount} activa(s) próximamente).`
-                      : '.'}
-                    {' '}Al descontar <strong>{revokeModal.preview.creditsToDeduct}</strong> créditos, su saldo pasará de{' '}
-                    <strong>{revokeModal.preview.currentCredits}</strong> a{' '}
-                    <strong style={{ color: revokeModal.preview.willGoNegative ? '#C53030' : 'inherit' }}>
-                      {revokeModal.preview.projectedCredits}
-                    </strong>
-                    {revokeModal.preview.willGoNegative ? ' (quedará en negativo).' : '.'}
-                  </p>
-                </div>
-
-                <div style={{
-                  backgroundColor: 'var(--bg-crema-claro)',
-                  borderRadius: '14px',
-                  padding: '12px 14px',
-                  fontSize: '12px',
-                  color: 'var(--gris-oscuro)',
-                  display: 'flex',
-                  justifyContent: 'space-between'
-                }}>
-                  <span>Pago a anular: <strong>${Number(revokeModal.payment.amount || 0).toLocaleString('es-AR')}</strong></span>
-                  <span>Créditos: <strong>-{revokeModal.preview.creditsToDeduct}</strong></span>
-                </div>
-
-                <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setRevokeModal(null)}
-                    className="btn-tuti btn-secondary"
-                    style={{ flex: 1, backgroundColor: 'var(--bg-crema)', color: 'var(--gris-oscuro)' }}
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRevokeModal(prev => prev ? { ...prev, step: 'final_confirm' } : null)}
-                    className="btn-tuti"
-                    style={{
-                      flex: 1,
-                      backgroundColor: '#DD6B20',
-                      color: '#fff',
-                      border: 'none',
-                      fontWeight: 700
-                    }}
-                  >
-                    Entendido, continuar
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {revokeModal.step === 'final_confirm' && revokeModal.preview && (
+            {revokeModal.step === 'confirm' && revokeModal.preview && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                 <p style={{ fontSize: '13px', color: 'var(--gris-oscuro)', margin: 0, lineHeight: 1.5 }}>
                   Vas a eliminar el pago confirmado de <strong>{revokeModal.studentName}</strong> por{' '}
                   <strong>${Number(revokeModal.payment.amount || 0).toLocaleString('es-AR')}</strong> ({revokeModal.preview.creditsToDeduct} créditos).
                 </p>
+
+                {(revokeModal.preview.hasUsedCredits || revokeModal.preview.willGoNegative) && (
+                  <div style={{
+                    backgroundColor: revokeModal.preview.willGoNegative ? '#FFF5F5' : '#FFFBEB',
+                    border: `1px solid ${revokeModal.preview.willGoNegative ? '#FEB2B2' : '#FCD34D'}`,
+                    borderRadius: '16px',
+                    padding: '14px',
+                    fontSize: '13px',
+                    color: revokeModal.preview.willGoNegative ? '#9B2C2C' : '#92400E',
+                    lineHeight: 1.5
+                  }}>
+                    <p style={{ margin: '0 0 6px', fontWeight: 700 }}>
+                      ⚠️ Atención: {revokeModal.studentName} ya utilizó créditos o tiene reservas registradas desde este pago.
+                    </p>
+                    <p style={{ margin: 0 }}>
+                      {revokeModal.preview.bookingsSincePaymentCount > 0
+                        ? `Tiene ${revokeModal.preview.bookingsSincePaymentCount} reserva(s)/clase(s) registradas desde este pago`
+                        : 'Su saldo disponible es menor a los créditos del pack'}
+                      {revokeModal.preview.activeFutureBookingsCount > 0
+                        ? ` (${revokeModal.preview.activeFutureBookingsCount} activa(s) próximamente).`
+                        : '.'}
+                      {' '}Al descontar <strong>{revokeModal.preview.creditsToDeduct}</strong> créditos, su saldo pasará de{' '}
+                      <strong>{revokeModal.preview.currentCredits}</strong> a{' '}
+                      <strong style={{ color: revokeModal.preview.willGoNegative ? '#C53030' : 'inherit' }}>
+                        {revokeModal.preview.projectedCredits}
+                      </strong>
+                      {revokeModal.preview.willGoNegative ? ' (quedará en negativo).' : '.'}
+                    </p>
+                  </div>
+                )}
 
                 <div style={{
                   backgroundColor: 'var(--bg-crema-claro)',
@@ -1470,7 +1429,7 @@ export default function PaymentsTab({ showFeedback }) {
                     className="btn-tuti btn-secondary"
                     style={{ flex: 1, backgroundColor: 'var(--bg-crema)', color: 'var(--gris-oscuro)' }}
                   >
-                    Volver
+                    Cancelar
                   </button>
                   <button
                     type="button"
