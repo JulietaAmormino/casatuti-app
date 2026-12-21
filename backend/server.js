@@ -1840,6 +1840,15 @@ app.post('/api/bookings/:id/reschedule', async (req, res) => {
       return res.status(400).json({ error: 'La nueva clase no tiene cupos disponibles.' });
     }
 
+    const dupRes = await db.query(
+      "SELECT 1 FROM public.t_inscripciones WHERE id_usuarios = $1 AND id_clase_instancia = $2 AND estado != 'CANCELADA'",
+      [oldBooking.id_usuarios, newInstanceId]
+    );
+    if (dupRes.rows.length > 0) {
+      await db.query('ROLLBACK');
+      return res.status(400).json({ error: 'Ya tienes una reserva activa en ese turno.' });
+    }
+
     // 3. Crear nueva reserva apuntando a la vieja
     const insertBookingQuery = `
       INSERT INTO public.t_inscripciones (id_usuarios, id_clase_instancia, estado, fec_reserva, id_reprogramada_desde)

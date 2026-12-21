@@ -34,10 +34,19 @@ export default function TurnosTab({
   const [activeSubTab, setActiveSubTab] = useState('reservar');
   const [rescheduleModalOpen, setRescheduleModalOpen] = useState(false);
   const [bookingToReschedule, setBookingToReschedule] = useState(null);
+  const [rescheduleLoading, setRescheduleLoading] = useState(false);
   const [expandedMonth, setExpandedMonth] = useState(null);
   const [selectedMonth, setSelectedMonth] = useState('Todos');
 
   const [rescheduleSelectedDay, setRescheduleSelectedDay] = useState(weekDays.find(w => w.available)?.day || 'Lunes');
+
+  const parseClassStart = (dateStr, timeStr) => {
+    const startPart = (timeStr || '00:00').split(' - ')[0].trim();
+    const [h, m] = startPart.split(':').map(Number);
+    const dateClean = String(dateStr || '').split('T')[0];
+    if (!dateClean || isNaN(h) || isNaN(m)) return null;
+    return new Date(`${dateClean}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00-03:00`);
+  };
 
   const getOccupancyInfo = (classId, dateStr) => {
     const cd = classes.find(c => c.id === classId);
@@ -83,25 +92,34 @@ export default function TurnosTab({
 
   const openRescheduleModal = (booking) => {
     setBookingToReschedule(booking);
+    const origClass = classes.find(c => String(c.id) === String(booking?.classId));
+    const preferredDay = weekDays.find(w => w.available && w.day === origClass?.day)?.day
+      || weekDays.find(w => w.available)?.day
+      || weekDays[0]?.day
+      || 'Lunes';
+    setRescheduleSelectedDay(preferredDay);
     setRescheduleModalOpen(true);
   };
 
   React.useEffect(() => {
     if (initialRescheduleBookingId) {
-      const b = historyBookings.find(x => x.id === initialRescheduleBookingId);
+      const b = historyBookings.find(x => String(x.id) === String(initialRescheduleBookingId));
       if (b) {
-        setActiveSubTab('historial');
         openRescheduleModal(b);
       }
       if (clearInitialReschedule) clearInitialReschedule();
     }
   }, [initialRescheduleBookingId, historyBookings, clearInitialReschedule]);
 
-  const executeReschedule = (newClassId, newDateStr) => {
-    if (onReschedule && bookingToReschedule) {
-      onReschedule(bookingToReschedule.id, newClassId, newDateStr);
+  const executeReschedule = async (newClassId, newDateStr) => {
+    if (!onReschedule || !bookingToReschedule || rescheduleLoading) return;
+    setRescheduleLoading(true);
+    try {
+      await onReschedule(bookingToReschedule.id, newClassId, newDateStr);
       setRescheduleModalOpen(false);
       setBookingToReschedule(null);
+    } finally {
+      setRescheduleLoading(false);
     }
   };
 
@@ -513,8 +531,8 @@ export default function TurnosTab({
                           {isActive && (
                             <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', marginTop: '4px' }}>
                               {(() => {
-                                const classStartDateTime = new Date(`${b.date}T${cd.time.split(' - ')[0]}:00`);
-                                const hoursDiff = (classStartDateTime - new Date()) / (1000 * 60 * 60);
+                                const classStartDateTime = parseClassStart(b.date, cd?.time);
+                                const hoursDiff = classStartDateTime ? (classStartDateTime.getTime() - Date.now()) / (1000 * 60 * 60) : 0;
                                 const canReschedule = hoursDiff > 2;
                                 return canReschedule && (
                                   <button
@@ -545,104 +563,152 @@ export default function TurnosTab({
       )}
 
       {/* MODAL REPROGRAMAR */}
-      {rescheduleModalOpen && bookingToReschedule && createPortal(
-        <div className="modal-overlay" onClick={() => setRescheduleModalOpen(false)}>
-          <div className="modal-content animate-scale-up" onClick={e => e.stopPropagation()} style={{ maxWidth: '400px', width: '90%', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
-            <h2 style={{ fontSize: '20px', color: 'var(--gris-oscuro)', marginBottom: '16px' }}>Reprogramar turno</h2>
-            <p style={{ fontSize: '14px', color: 'var(--gris-medio)', marginBottom: '16px' }}>
-              Seleccioná un nuevo día y horario para reprogramar tu clase.
-            </p>
+      {rescheduleModalOpen && bookingToReschedule && createPortal((() => {
+        const origClass = classes.find(orig => String(orig.id) === String(bookingToReschedule?.classId));
+        const targetBranch = (origClass?.sucursal || currentUser?.sucursal || '').trim().toUpperCase();
+        const rescheduleDateStr = weekDays.find(w => w.day === rescheduleSelectedDay)?.date;
+        const origDateClean = String(bookingToReschedule?.date || '').split('T')[0];
 
-            <div className="alumno-days-wrapper" style={{ marginBottom: '16px', flexShrink: 0 }}>
-              {weekDays.map(({ day, date, available }) => {
-                const isSelected = rescheduleSelectedDay === day;
-                const isPast = !available;
-                return (
-                  <button
-                    key={day}
-                    onClick={() => available && setRescheduleSelectedDay(day)}
-                    className="alumno-day-btn"
-                    style={{
-                      backgroundColor: isSelected ? 'var(--card-rust)' : isPast ? 'transparent' : 'var(--blanco)',
-                      color: isSelected ? 'var(--blanco)' : isPast ? 'var(--gris-claro)' : 'var(--gris-oscuro)',
-                      cursor: isPast ? 'default' : 'pointer',
-                      opacity: isPast ? 0.5 : 1,
-                      padding: '8px',
-                      minWidth: '48px'
-                    }}
-                  >
-                    <span style={{ fontSize: '10px', fontWeight: 800 }}>{DAY_ABBR[day]}</span>
-                    <span style={{ fontSize: '15px', fontWeight: 700 }}>{date ? new Date(date + 'T00:00:00').getDate() : '—'}</span>
-                  </button>
-                );
-              })}
-            </div>
+        const rescheduleAvailableClasses = classes.filter(c => {
+          if (c.day !== rescheduleSelectedDay) return false;
+          if (!rescheduleDateStr) return false;
+          if (targetBranch && (c.sucursal || '').trim().toUpperCase() !== targetBranch) return false;
+          if (c.pausedDates && c.pausedDates.includes(rescheduleDateStr)) return false;
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', overflowY: 'auto', flex: 1, paddingRight: '4px' }}>
-              {classes.filter(c => {
-                const origClass = classes.find(orig => orig.id === bookingToReschedule?.classId);
-                const dateStr = weekDays.find(w => w.day === rescheduleSelectedDay)?.date;
-                const isAlreadyEnrolled = myBookings?.some(b => b.classId === c.id && b.date === dateStr && b.status === 'CONFIRMED');
-                const startTimeStr = (c.time || '00:00').split(' - ')[0];
-                const [h, m] = startTimeStr.split(':').map(Number);
-                const classStart = dateStr ? new Date(`${dateStr}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00-03:00`) : null;
-                const isFutureEnough = classStart ? (classStart.getTime() - Date.now() >= 300000) : false;
-                return c.day === rescheduleSelectedDay && origClass && c.sucursal === origClass.sucursal && !isAlreadyEnrolled && !isSameSlot && isFutureEnough;
-              }).map(c => {
-                const dateStr = weekDays.find(w => w.day === rescheduleSelectedDay)?.date;
-                const occ = getOccupancyInfo(c.id, dateStr);
-                const isFull = occ.free <= 0;
-                
-                return (
-                  <div key={c.id} style={{
-                    padding: '12px', border: '1px solid var(--gris-claro)', borderRadius: '12px',
-                    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                    opacity: isFull ? 0.5 : 1
-                  }}>
-                    <div style={{ flex: 1, minWidth: 0, paddingRight: '8px' }}>
-                      <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--gris-oscuro)' }}>{c.time}</div>
-                      <div style={{ fontSize: '12px', color: 'var(--gris-medio)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {c.sucursal} - Prof. {c.teacherName}
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', flexShrink: 0 }}>
-                      <span style={{ fontSize: '12px', fontWeight: 800, color: isFull ? 'var(--rojo-alerta)' : 'var(--verde-oliva-dark)' }}>
-                        {isFull ? 'Agotado' : `${occ.free} lugares`}
-                      </span>
-                      {!isFull && (
-                        <button
-                          onClick={() => executeReschedule(c.id, dateStr)}
-                          style={{
-                            marginTop: '6px', background: 'var(--marron-arcilla)', color: 'var(--blanco)', border: 'none',
-                            padding: '6px 12px', borderRadius: '12px', fontSize: '12px', fontWeight: 700, cursor: 'pointer',
-                            transition: 'background 0.2s ease', whiteSpace: 'nowrap'
-                          }}
-                        >
-                          Confirmar
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-              {classes.filter(c => c.day === rescheduleSelectedDay).length === 0 && (
-                <div style={{ textAlign: 'center', color: 'var(--gris-medio)', fontSize: '13px', fontStyle: 'italic', padding: '10px' }}>
-                  No hay clases este día.
+          const isSameSlot = String(c.id) === String(bookingToReschedule?.classId) && rescheduleDateStr === origDateClean;
+          const isAlreadyEnrolled = myBookings?.some(
+            b => String(b.classId) === String(c.id) && String(b.date || '').split('T')[0] === rescheduleDateStr && b.status === 'CONFIRMED'
+          );
+          if (isSameSlot || isAlreadyEnrolled) return false;
+
+          const classStart = parseClassStart(rescheduleDateStr, c.time);
+          return classStart ? (classStart.getTime() - Date.now() >= 300000) : false;
+        });
+
+        return (
+          <div className="modal-overlay" onClick={() => !rescheduleLoading && setRescheduleModalOpen(false)}>
+            <div className="modal-content animate-scale-up" onClick={e => e.stopPropagation()} style={{ maxWidth: '420px', width: '92%', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
+              <h2 style={{ fontSize: '20px', color: 'var(--gris-oscuro)', marginBottom: '6px' }}>Reprogramar turno</h2>
+              <p style={{ fontSize: '13px', color: 'var(--gris-medio)', marginBottom: '12px' }}>
+                Seleccioná un nuevo día y horario disponible para cambiar tu clase.
+              </p>
+
+              {origClass && (
+                <div style={{
+                  fontSize: '12px',
+                  backgroundColor: 'var(--bg-crema-claro)',
+                  padding: '8px 12px',
+                  borderRadius: '12px',
+                  color: 'var(--gris-oscuro)',
+                  marginBottom: '14px',
+                  fontWeight: 600
+                }}>
+                  Turno actual: <strong>{origClass.day} {origDateClean ? formatDateDDMMYYYY(origDateClean) : ''} · {origClass.time}</strong>
                 </div>
               )}
-            </div>
 
-            <div style={{ marginTop: '20px', textAlign: 'right' }}>
-              <button
-                onClick={() => setRescheduleModalOpen(false)}
-                style={{ background: 'none', border: 'none', color: 'var(--gris-medio)', fontWeight: 700, cursor: 'pointer', padding: '8px 16px' }}
-              >
-                Cancelar
-              </button>
+              {weekDays.length === 0 ? (
+                <div style={{ textAlign: 'center', color: 'var(--gris-medio)', fontSize: '13px', fontStyle: 'italic', padding: '20px 10px' }}>
+                  No quedan turnos disponibles esta semana.
+                </div>
+              ) : (
+                <>
+                  <div className="alumno-days-wrapper" style={{ marginBottom: '16px', flexShrink: 0 }}>
+                    {weekDays.map(({ day, date, available, hasTurns }) => {
+                      const isSelected = rescheduleSelectedDay === day;
+                      const isPast = !available;
+                      return (
+                        <button
+                          key={day}
+                          type="button"
+                          onClick={() => available && setRescheduleSelectedDay(day)}
+                          className="alumno-day-btn"
+                          style={{
+                            backgroundColor: isSelected ? 'var(--card-rust)' : isPast ? 'transparent' : 'var(--blanco)',
+                            color: isSelected ? 'var(--blanco)' : isPast ? 'var(--gris-claro)' : 'var(--gris-oscuro)',
+                            cursor: isPast ? 'default' : 'pointer',
+                            opacity: isPast ? 0.5 : 1,
+                            padding: '8px',
+                            minWidth: '48px'
+                          }}
+                        >
+                          <span style={{ fontSize: '10px', fontWeight: 800 }}>{DAY_ABBR[day]}</span>
+                          <span style={{ fontSize: '15px', fontWeight: 700 }}>{date ? new Date(date + 'T00:00:00').getDate() : '—'}</span>
+                          {hasTurns && !isPast && (
+                            <span style={{
+                              width: '5px', height: '5px', borderRadius: '50%',
+                              backgroundColor: isSelected ? 'rgba(255,255,255,0.8)' : 'var(--verde-oliva)',
+                              display: 'block'
+                            }} />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', overflowY: 'auto', flex: 1, paddingRight: '4px' }}>
+                    {rescheduleAvailableClasses.map(c => {
+                      const occ = getOccupancyInfo(c.id, rescheduleDateStr);
+                      const isFull = occ.free <= 0;
+
+                      return (
+                        <div key={c.id} style={{
+                          padding: '12px', border: '1px solid var(--gris-claro)', borderRadius: '14px',
+                          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                          opacity: isFull ? 0.55 : 1,
+                          backgroundColor: 'var(--blanco)'
+                        }}>
+                          <div style={{ flex: 1, minWidth: 0, paddingRight: '8px' }}>
+                            <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--gris-oscuro)' }}>{c.time}</div>
+                            <div style={{ fontSize: '12px', color: 'var(--gris-medio)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {c.sucursal} - Prof. {c.teacherName}
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', flexShrink: 0 }}>
+                            <span style={{ fontSize: '12px', fontWeight: 800, color: isFull ? 'var(--rojo-alerta)' : 'var(--verde-oliva-dark)' }}>
+                              {isFull ? 'Agotado' : `${occ.free} lugares`}
+                            </span>
+                            {!isFull && (
+                              <button
+                                type="button"
+                                disabled={rescheduleLoading}
+                                onClick={() => executeReschedule(c.id, rescheduleDateStr)}
+                                style={{
+                                  marginTop: '6px', background: 'var(--marron-arcilla)', color: 'var(--blanco)', border: 'none',
+                                  padding: '6px 12px', borderRadius: '12px', fontSize: '12px', fontWeight: 700, cursor: rescheduleLoading ? 'wait' : 'pointer',
+                                  transition: 'background 0.2s ease', whiteSpace: 'nowrap'
+                                }}
+                              >
+                                {rescheduleLoading ? 'Cambiando...' : 'Confirmar'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {rescheduleAvailableClasses.length === 0 && (
+                      <div style={{ textAlign: 'center', color: 'var(--gris-medio)', fontSize: '13px', fontStyle: 'italic', padding: '16px 10px' }}>
+                        No hay turnos disponibles para este día.
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+
+              <div style={{ marginTop: '20px', textAlign: 'right' }}>
+                <button
+                  type="button"
+                  disabled={rescheduleLoading}
+                  onClick={() => setRescheduleModalOpen(false)}
+                  style={{ background: 'none', border: 'none', color: 'var(--gris-medio)', fontWeight: 700, cursor: 'pointer', padding: '8px 16px' }}
+                >
+                  Cancelar
+                </button>
+              </div>
             </div>
           </div>
-        </div>, document.body
-      )}
+        );
+      })(), document.body)}
     </div>
   );
 }

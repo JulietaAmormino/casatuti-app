@@ -321,8 +321,13 @@ export default function InicioTab({
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px' }}>
                         {(() => {
-                          const classStartDateTime = new Date(`${b.date}T${cd.time.split(' - ')[0]}:00`);
-                          const hoursDiff = (classStartDateTime - new Date()) / (1000 * 60 * 60);
+                          const startPart = (cd?.time || '00:00').split(' - ')[0].trim();
+                          const [h, m] = startPart.split(':').map(Number);
+                          const dateClean = String(b.date || '').split('T')[0];
+                          const classStartDateTime = dateClean && !isNaN(h) && !isNaN(m)
+                            ? new Date(`${dateClean}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00-03:00`)
+                            : null;
+                          const hoursDiff = classStartDateTime ? (classStartDateTime.getTime() - Date.now()) / (1000 * 60 * 60) : 0;
                           const canReschedule = hoursDiff > 2;
                           return canReschedule && (
                             <button
